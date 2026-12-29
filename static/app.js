@@ -47,19 +47,21 @@ function drawReturn(week) {
     const next = nextVisit(book.cut, book.weeks);
     const away = Math.ceil((next - today) / 86400000);
     lines.push(paragraph(`자른 지 ${hair.days}일, 약 ${hair.cm}cm 자랐습니다.`, "grown"));
-    lines.push(paragraph(`한 달 1cm로 어림했습니다. 다음 예약일은 ${shortDay(next)}${away < 0 ? "이었습니다" : "입니다"}.`));
+    lines.push(paragraph(`한 달 1cm로 어림. 다음 예약일은 ${shortDay(next)}${away < 0 ? "이었습니다" : "입니다"}.`));
   }
+  const fresh = week && `${shortDay(new Date(`${week}T00:00`))} 주의 새 문장입니다.`;
   if (book.shops.length) {
-    const heard = book.shops.slice(0, 2).map((s) => `${s.name} ${s.price ? won(s.price) : "답 기다리는 중"}`).join(", ");
+    // 새 문장 알림과 한 줄에 둔다. 들은 값은 아래 '물어본 가게'에 그대로 있다.
+    const heard = fresh || book.shops.slice(0, 2).map((s) => `${s.name} ${s.price ? won(s.price) : "답 기다리는 중"}`).join(", ");
     const link = Object.assign(document.createElement("a"), { href: "#book", textContent: `물어본 가게 ${book.shops.length}곳` });
     const line = paragraph("");
     line.append(link, ` ${heard}`);
     lines.push(line);
-  }
-  if (week) lines.push(paragraph(`새로 잰 주(${shortDay(new Date(`${week}T00:00`))})의 문장으로 바뀌었습니다.`));
+  } else if (fresh) lines.push(paragraph(fresh));
   box.hidden = !lines.length;
+  document.body.classList.toggle("back", lines.length > 0);
   box.replaceChildren(...lines);
-  box.style.setProperty("--grown", hair ? `${Math.min(3, Math.max(0.15, hair.cm))}cm` : "0cm");
+  box.style.setProperty("--grown", hair ? `${Math.min(1, Math.max(0.15, hair.cm))}cm` : "0cm");
 }
 
 function drawBook() {

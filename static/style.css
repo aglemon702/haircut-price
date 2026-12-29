@@ -38,9 +38,13 @@ select, input, textarea { min-height: 44px; padding: 6px 10px; border: 1px solid
 #notice p { flex: 1 1 220px; }
 
 /* 다시 왔을 때: 자란 길이만큼 화면 위에서 머리카락이 내려온다. */
-#return { position: relative; margin: -14px 0 12px; padding: calc(var(--grown) + 8px) 0 10px; border-bottom: 1px solid var(--seam); }
+#return { position: relative; margin: -14px 0 8px; padding: calc(var(--grown) + 6px) 0 6px; border-bottom: 1px solid var(--seam); }
 #return::before { content: ""; position: absolute; inset: 0 0 auto; height: var(--grown); background: repeating-linear-gradient(90deg, var(--hair) 0 1px, transparent 1px 4px, #5a4535 4px 5px, transparent 5px 9px); }
 #return .grown { font: 600 20px/1.35 var(--display); }
+#return p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.back .scene { min-height: 312px; }
+.back .scene .floor { min-height: 72px; }
+@media (max-width: 480px) { .back .what { display: none; } }
 
 /* 자르는 자리 */
 #result[aria-busy] { opacity: .45; }
@@ -52,7 +56,7 @@ select, input, textarea { min-height: 44px; padding: 6px 10px; border: 1px solid
 .who span { color: var(--soft); }
 .src { font-size: 16px; }
 .talk { padding: 6px 0 4px; font: 600 25px/46px var(--display); -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
-  -webkit-text-stroke: 7px var(--cape); paint-order: stroke fill; }
+  -webkit-text-stroke: 3px var(--cape); paint-order: stroke fill; }
 .scene .floor { flex: 1; min-height: 92px; }
 .w { display: inline-block; vertical-align: baseline; min-height: 44px; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; font: inherit; line-height: 44px; color: var(--ink); white-space: nowrap; cursor: inherit; touch-action: pan-y; -webkit-text-stroke: 0; }
 .w:hover { background: none; color: var(--pin); }

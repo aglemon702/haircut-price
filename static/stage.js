@@ -21,7 +21,7 @@ export class Stage {
     this.pen = this.canvas.getContext("2d");
     this.tick = this.tick.bind(this);
     this.listen();
-    this.sizer = new ResizeObserver(() => { if (scene.clientWidth && scene.clientWidth !== this.width) this.measure(); });
+    this.sizer = new ResizeObserver(() => { if (scene.clientWidth && (scene.clientWidth !== this.width || scene.clientHeight !== this.height)) this.measure(); });
     this.sizer.observe(scene);
     this.measure();
   }
@@ -56,7 +56,28 @@ export class Stage {
     if (before !== this.width) this.heap = new Array(Math.ceil(this.width / 8) + 1).fill(0);
     this.oldFloor = this.floor;
     this.words = this.buttons.map((button) => this.grow(button));
+    this.lines = this.readLines();
     this.draw(0);
+  }
+
+  // 글자가 놓인 자리를 줄마다 모은다. 윗줄의 가닥은 이 자리에서 옅어져 글을 가리지 않는다.
+  readLines() {
+    const home = this.scene.getBoundingClientRect(), talk = this.scene.querySelector(".talk p");
+    const half = parseFloat(getComputedStyle(talk).fontSize) * 0.68, lines = [];
+    const walker = document.createTreeWalker(talk, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const node = walker.currentNode, button = node.parentElement.closest(".w"), range = document.createRange();
+      if (button?.classList.contains("gone")) continue;
+      range.selectNodeContents(node);
+      for (const r of range.getClientRects()) {
+        if (r.width < 3) continue;
+        const middle = r.top + r.height / 2 - home.top;
+        let line = lines.find((l) => Math.abs(l.middle - middle) < half);
+        if (!line) lines.push(line = { middle, top: middle - half, bottom: middle + half, spots: [] });
+        line.spots.push({ x: r.left - home.left - 3, w: r.width + 6, button });
+      }
+    }
+    return lines.sort((a, b) => a.middle - b.middle);
   }
 
   // 글자 획의 맨 아래 먹을 찾아 거기서 가닥을 기른다.
@@ -76,10 +97,11 @@ export class Stage {
     const ink = paper.width && paper.height ? pen.getImageData(0, 0, paper.width, paper.height).data : [];
     const long = this.scene.classList.contains("long");
     const strands = [];
-    for (let x = 1; x < paper.width; x += long ? 4 : 2.6) {
+    for (let x = 1; x < paper.width; x += long ? 3 : 2) {
       let y = paper.height - 1;
       while (y > 0 && ink[(y * paper.width + Math.floor(x)) * 4 + 3] < 110) y--;
-      if (!y) continue;
+      // 획이 글자 중간에서 끝나는 자리는 비운다. 거기서 기르면 가닥이 제 글자를 가린다.
+      if (y < base - parseFloat(style.fontSize) * 0.16) continue;
       const top = rect.y + y, room = Math.max(24, this.floor - 14 - top);
       const reach = Math.min(room, long ? 90 : 300) * random(0.5, 1);
       strands.push({ x: rect.x + x, top, bottom: top + reach, bend: random(-9, 9), wave: random(0, 6),
@@ -126,13 +148,23 @@ export class Stage {
     this.pen.clearRect(0, 0, this.width, this.height);
     const { pen } = this;
     pen.lineJoin = "round";
-    for (const word of this.words) {
-      // 윗줄에서 내려온 가닥이 이 말을 가리지 않게 글자 둘레를 먼저 비운다.
-      pen.font = word.font;
-      pen.strokeStyle = "#e4eae2";
-      pen.lineWidth = 7;
-      pen.strokeText(word.text, word.rect.x, word.rect.y + word.base);
-      for (const s of word.strands) this.line(s, still.matches || !now ? 0 : Math.sin(now / 520 + s.wave) * 3.4 + (this.wind ?? 0));
+    const sway = (s) => (still.matches || !now ? 0 : Math.sin(now / 520 + s.wave) * 3.4 + (this.wind ?? 0));
+    const waiting = new Set(this.words);
+    for (const line of this.lines) {
+      // 위에서 내려온 가닥을 이 줄의 글자 자리에서만 옅게 지운 뒤, 이 줄의 가닥을 그린다.
+      const veil = pen.createLinearGradient(0, line.top, 0, line.bottom);
+      for (const [at, alpha] of [[0, 0], [0.16, 0.9], [0.84, 0.9], [1, 0]]) veil.addColorStop(at, `rgba(0, 0, 0, ${alpha})`);
+      pen.globalCompositeOperation = "destination-out";
+      pen.fillStyle = veil;
+      for (const spot of line.spots) {
+        if (!spot.button?.classList.contains("gone")) pen.fillRect(spot.x, line.top, spot.w, line.bottom - line.top);
+      }
+      pen.globalCompositeOperation = "source-over";
+      for (const word of waiting) {
+        if (word.rect.y > line.middle) continue;
+        for (const s of word.strands) this.line(s, sway(s));
+        waiting.delete(word);
+      }
     }
     for (const b of this.landed) if (!b.text) this.bit(b);
     for (const b of this.landed) if (b.text) this.bit(b);
@@ -231,6 +263,7 @@ export class Stage {
     setTimeout(() => {
       if (this.stopped) return;
       this.scene.classList.add("trimmed");
+      this.measure();
       this.onDone(hadFocus);
     }, still.matches ? 0 : 650);
   }
