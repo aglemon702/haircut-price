@@ -1,16 +1,54 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
-  addDays, askText, calendar, isoDay, josa, pickNear, readState, searchPlaces, staleDays, yearly, yearlyText,
+  addDays, askText, calendar, crossing, grown, isoDay, makeCutter, nextVisit, pickNear, plainText, readBook, readPrice,
+  searchPlaces, staleDays, yearly, yearlyText,
 } from "../../static/lib.js";
 
-test("주소에서 고른 값을 읽고 범위를 지킨다", () => {
-  assert.deepEqual(readState("?menu=perm&budget=55000&r=seoul-mapo"),
-    { kind: "perm", budget: 55000, region: "seoul-mapo" });
-  assert.deepEqual(readState(""), { kind: "cut", budget: 15000, region: "" });
-  assert.equal(readState("?menu=constructor&budget=abc").kind, "cut");
-  assert.equal(readState("?budget=9999999").budget, 40000);
-  assert.equal(readState("?budget=-5").budget, 3000);
+const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf-8"));
+
+test("자를 말은 파이썬과 같은 표를 지킨다", () => {
+  const { spans, pieces } = makeCutter(read("../../haircut/words.json"));
+  for (const { text, cut, money = [] } of read("../words_cases.json")) {
+    assert.deepEqual(spans(text).map((s) => text.slice(s.start, s.end)), cut, text);
+    assert.deepEqual(pieces(text).filter((p) => p.money).map((p) => p.text), money, text);
+    assert.equal(pieces(text).map((p) => p.text).join(""), text);
+  }
+});
+
+test("붙여 넣은 글의 표시를 걷어 낸다", () => {
+  assert.equal(plainText("## 제목\r\n**가나헤어**: [좋은 곳](https://a.kr/x) https://b.kr\n\n\n\n끝"), "제목\n가나헤어: 좋은 곳 \n\n끝");
+});
+
+test("들은 값을 여러 모양으로 읽는다", () => {
+  for (const [text, value] of [["18,000", 18000], ["18000원", 18000], ["2만", 20000], ["1만 8천원", 18000], ["2.5만", 25000], ["8천", 8000]]) {
+    assert.equal(readPrice(text), value, text);
+  }
+  for (const text of ["", "문의", "<b>", null, "123456789"]) assert.equal(readPrice(text), 0);
+});
+
+test("자란 길이와 다음 예약일", () => {
+  const today = new Date(2026, 11, 30, 15);
+  assert.deepEqual(grown("2026-11-30", today), { days: 30, cm: 1 });
+  assert.deepEqual(grown("2026-12-30", today), { days: 0, cm: 0 });
+  assert.equal(grown("2026-12-31", today), null);
+  assert.equal(isoDay(nextVisit("2026-12-24", 5)), "2027-01-28");
+});
+
+test("망가진 저장 내용은 빈 것으로 읽는다", () => {
+  const empty = { cut: "", weeks: 5, shops: [], week: "", region: "", seen: false };
+  for (const raw of [null, "", "{", "[]", "3", '{"cut":"어제","weeks":900,"shops":"x"}']) assert.deepEqual(readBook(raw), empty, raw);
+  const book = readBook('{"cut":"2026-12-01","weeks":4,"shops":[{"name":"가","where":"나","price":"18000"},{"price":1},null],"seen":true}');
+  assert.deepEqual(book.shops, [{ name: "가", where: "나", price: 18000, day: "" }]);
+  assert.equal(book.weeks, 4);
+});
+
+test("가위가 가닥을 지난 높이", () => {
+  const strand = { x: 50, top: 10, bottom: 100 };
+  assert.equal(crossing({ x: 0, y: 40 }, { x: 100, y: 60 }, strand), 50);
+  assert.equal(crossing({ x: 0, y: 40 }, { x: 40, y: 40 }, strand), null);
+  assert.equal(crossing({ x: 0, y: 150 }, { x: 100, y: 150 }, strand), null);
 });
 
 test("1년 차이", () => {
@@ -23,14 +61,10 @@ test("1년 차이", () => {
 });
 
 test("문의 문구", () => {
-  assert.match(askText("cut", { name: "커트(여)", price: 13000 }), /커트\(여\) 13,000원/);
-  assert.match(askText("cut"), /커트는 얼마/);
-  assert.match(askText("color"), /염색은 얼마/);
-  assert.equal(josa("펌", "이", "가"), "펌이");
-});
-
-test("AI 답의 가격은 맞는지 묻는다", () => {
-  assert.match(askText("cut", { name: "남성 커트", price: 20000, quoted: "가" }), /AI 답에서 남성 커트가 20,000원이라고 봤는데, 맞나요/);
+  assert.match(askText({ menu: { name: "커트(여)", price: 13000 } }), /커트\(여\) 13,000원/);
+  assert.match(askText({ value: true }), /금액은 적혀 있지 않아.*커트는 얼마/);
+  assert.doesNotMatch(askText(), /금액은/);
+  assert.match(askText({ menu: { name: "남성 커트", price: 20000, quoted: "가" } }), /AI 답에서 남성 커트 20,000원이라고 봤는데, 맞나요/);
 });
 
 test("동네와 별칭 검색", () => {

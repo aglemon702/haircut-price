@@ -42,6 +42,8 @@ def _plain(line):
 def _aliases(name):
     inner = re.findall(r"\(([^)]*)\)", name)
     outer = re.sub(r"\s*\([^)]*\)", "", name).strip()
+    # "가게 이름 (미용실)"의 괄호는 업종이라 별칭이 아니다. 별칭으로 보면 "미용실"이 나올 때마다 이 가게가 된다.
+    inner = [a for a in inner if not re.fullmatch(r"(?:헤어|미용실|살롱|샵|숍|바버|네일|\s)+", a)]
     return {a.strip() for a in (name, outer, *inner) if len(a.strip()) >= 2}
 
 

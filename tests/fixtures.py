@@ -40,15 +40,19 @@ CALLED = {
 }
 
 
+SAID = {("garam", 0): "원문의 첫머리.\n- 별빛미용실: 시장 <앞>에 있습니다. 시장 앞에 있고 합리적인 가격에 꼼꼼한 상담을 하는 예약제 미용실입니다.\n"
+                      "- 쌍둥이헤어: 골목 안에 있고 커트는 12,000원이며 친절한 서비스로 유명합니다."}
+
+
 def results(slug):
     responses = [{
         "model_id": f"p/{i}", "measured_at": f"{WEEK}T01:00:00Z", "week_start": WEEK,
-        "route": "direct", "search_location": None, "response_text": "원문은 저장하지 않는다",
-        "entities": [{"id": f"{slug}:{n}", "slug": "x", "name": n, "rank": r, "role": "answer"}
+        "route": "direct", "search_location": None, "response_text": SAID.get((slug, i), "원문은 저장하지 않는다"),
+        "entities": [{"id": f"{slug}:{n}", "slug": f"{n.replace(' ', '-')}-{slug}", "name": n, "rank": r, "role": "answer"}
                      for r, n in enumerate(names, 1)],
         "citations": [], "status": "ok"} for i, names in enumerate(CALLED[slug])]
     responses.append({**responses[0], "model_id": "p/9", "status": "failed"})
-    return {"question": {"id": slug, "slug": f"{LEAF}--{slug}"}, "week_start": WEEK,
+    return {"question": {"id": slug, "slug": f"{LEAF}--{slug}", "text": f"{slug} 미용실 추천해 줘"}, "week_start": WEEK,
             "methodology_version": "7.1",
             "models": [{"model_id": f"p/{i}", "name": f"모델{i}"} for i in range(3)],
             "responses": responses, "cells_4w": {}, "entities": [], "meta": {}}

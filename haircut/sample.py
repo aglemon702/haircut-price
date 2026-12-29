@@ -13,6 +13,11 @@ MODELS = [f"예시 AI {letter}" for letter in "가나다라마바"]
 WORDS = ["구름", "나무", "바다", "달빛", "봄날", "소리", "노을", "마루", "하루", "이슬", "모퉁이", "종이"]
 SHAPES = ["예시 {}헤어", "예시 {}미용실", "예시 헤어{}"]
 
+SAYINGS = ["커트는 {},000원입니다.",
+           "역 앞 2층에 있으며 합리적인 가격에 꼼꼼한 상담을 받을 수 있는 예약제 미용실입니다.",
+           "시장 옆 골목에 있고 가성비가 좋으면서도 친절한 서비스로 인기가 많습니다.",
+           "커트는 {},000원이고 정찰제로 운영하며 깔끔한 시술로 만족도가 높습니다."]
+
 SIDO = [("seoul", "서울특별시"), ("busan", "부산광역시"), ("daegu", "대구광역시"),
         ("incheon", "인천광역시"), ("gwangju", "광주광역시"), ("daejeon", "대전광역시"),
         ("ulsan", "울산광역시"), ("gyeonggi", "경기도"), ("gangwon", "강원특별자치도"),
@@ -76,8 +81,8 @@ def results(slug):
         responses.append({
             "model_id": f"sample/{i}", "measured_at": f"{WEEK}T03:00:00Z", "week_start": WEEK,
             "route": "direct", "search_location": None, "response_text": "\n".join(
-                f"- **{s['name']}**: 커트는 {rng.randrange(12, 36)},000원입니다."
-                for s in picked if rng.random() < 0.3),
+                f"- **{s['name']}**: " + rng.choice(SAYINGS).format(rng.randrange(12, 36))
+                for s in picked if rng.random() < 0.5),
             "entities": [{**s, "rank": k, "role": "answer"} for k, s in enumerate(picked, 1)],
             "citations": [], "status": "ok"})
     return {

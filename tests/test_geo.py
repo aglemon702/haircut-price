@@ -1,7 +1,7 @@
 import unittest
 
 from haircut import geo
-from haircut.build import ROOT, compare_cuts, load, price_text
+from haircut.build import ROOT, load
 
 
 def store(sigungu, price, name="집", sido="서울특별시"):
@@ -30,25 +30,3 @@ class Nearby(unittest.TestCase):
     def test_points_are_in_korea(self):
         for name, (lat, lon) in geo.POINTS.items():
             self.assertTrue(33 < lat < 38.7 and 124.5 < lon < 131, name)
-
-
-class Compare(unittest.TestCase):
-    def places(self, said, public, count, level="sigungu"):
-        return [{"level": level, "shops": [{"quote": {"price": p}} for p in said] + [{}],
-                 "stores": [{"prices": {"cut": {"price": p}}} for p in public]}] * count
-
-    def test_same_place_medians(self):
-        cost = compare_cuts(self.places([20000, 22000, 50000], [9000, 10000, 30000], 10))
-        self.assertEqual((cost["said"], cost["public"], cost["higher"], cost["clear"]), (22000, 10000, 10, True))
-        self.assertIn("22,000원", price_text(cost))
-
-    def test_not_said_when_unclear(self):
-        few = compare_cuts(self.places([20000] * 3, [10000] * 3, 9))
-        close = compare_cuts(self.places([12000] * 3, [10000] * 3, 10))
-        mixed = compare_cuts(self.places([20000] * 3, [10000] * 3, 8) + self.places([9000] * 3, [10000] * 3, 2))
-        for cost in (few, close, mixed):
-            self.assertEqual(price_text(cost), "")
-
-    def test_thin_places_are_left_out(self):
-        self.assertIsNone(compare_cuts(self.places([20000] * 2, [10000] * 9, 20)))
-        self.assertIsNone(compare_cuts(self.places([20000] * 9, [10000] * 9, 20, level="sido")))

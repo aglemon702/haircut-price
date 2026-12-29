@@ -28,7 +28,17 @@ class Collect(unittest.TestCase):
         self.assertEqual(garam["answered"], 3)  # 실패한 응답은 세지 않는다
         self.assertEqual(garam["shops"][0]["name"], "별빛미용실")
         self.assertEqual(garam["shops"][0]["models"], ["모델0", "모델1"])
+        self.assertEqual(garam["shops"][0]["slug"], "별빛미용실-garam")
+        self.assertEqual(garam["question"], "garam 미용실 추천해 줘")
         self.assertNotIn("원문", str(data))
+
+    def test_what_is_kept_from_the_answers(self):
+        garam = next(r for r in genrank.collect(client(FakeApi())[0], "live", log=lambda m: None)["regions"]
+                     if r["slug"] == "garam")
+        self.assertEqual({s["shop"] for s in garam["sentences"]}, {"별빛미용실", "쌍둥이헤어"})
+        self.assertEqual([(a["cheap"], a["money"]) for a in garam["answers"]], [(True, True), (False, False), (False, False)])
+        self.assertEqual(garam["praise"], {"꼼꼼한 상담": ["별빛미용실"], "친절한 서비스": ["쌍둥이헤어"]})
+        self.assertEqual(next(s for s in garam["sentences"] if s["shop"] == "쌍둥이헤어")["slug"], "쌍둥이헤어-garam")
 
     def test_services_dropped_and_spellings_merged(self):
         def answer(model, text, *names):

@@ -10,6 +10,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from . import talk
 from .quotes import extract
 
 BASE = "https://www.genrank.com/api/v2"
@@ -128,7 +129,8 @@ def find_leaf(client, regions, wanted=None):
 
 
 def summarize(body):
-    """답 원문과 순위는 버리고, 어느 AI 가 어떤 가게를 불렀는지와 커트 가격만 남긴다."""
+    """답 원문과 순위는 버리고, 누가 어떤 가게를 불렀는지, 커트 가격, 화면에 옮길 두 문장, 센 값만 남긴다."""
+    question = body.get("question") or {}
     names = {m["model_id"]: m.get("name") or m["model_id"] for m in body.get("models") or []}
     answered, priced, called = set(), set(), {}
     for response in body.get("responses") or []:
@@ -141,7 +143,7 @@ def summarize(body):
             if entity["name"].strip() in NOT_SHOPS:
                 continue
             shop = called.setdefault(shop_key(entity["name"]), {
-                "id": entity["id"], "name": entity["name"], "models": set()})
+                "id": entity["id"], "slug": entity.get("slug"), "name": entity["name"], "models": set()})
             shop["models"].add(response["model_id"])
         listed = [e["name"] for e in response.get("entities") or []]
         for name, quote in extract(response.get("response_text"), listed):
@@ -149,10 +151,33 @@ def summarize(body):
             # 가격이 여럿이면 공개 자료와 같은 기준으로 가장 싼 것을 쓴다.
             if shop and quote["price"] < shop.get("quote", {"price": 10**9})["price"]:
                 shop["quote"] = {**quote, "model": names.get(response["model_id"], response["model_id"])}
+    said = read_answers(body, names)
     shops = [{**s, "models": sorted(names.get(m, m) for m in s["models"])} for s in called.values()]
     shops.sort(key=lambda s: (-len(s["models"]), s["name"]))
     return {"week": body.get("week_start"), "answered": len(answered),
-            "priced": len(priced), "shops": shops}
+            "priced": len(priced), "shops": shops, "question": question.get("text") or "", **said}
+
+
+def read_answers(body, names):
+    """답마다 값과 칭찬을 어떻게 말했는지 센다. 화면에 옮길 문장은 두 개까지만 남긴다."""
+    answers, praise, found = [], {}, []
+    for response in body.get("responses") or []:
+        if response.get("status") != "ok":
+            continue
+        text, model = response.get("response_text") or "", names.get(response["model_id"], response["model_id"])
+        listed = [e for e in response.get("entities") or [] if e["name"].strip() not in NOT_SHOPS]
+        shops = [e["name"] for e in listed]
+        slugs = {e["name"]: e.get("slug") for e in listed}
+        said = talk.units(text, shops)
+        answers.append({"model": model, "money": bool(talk.MONEY.search(talk.clean(text))),
+                        "cheap": any(talk.says_cheap(s, shop) for s, shop in said)})
+        for sentence, shop in said:
+            for pair in talk.praise_pairs(sentence) if shop else ():
+                praise.setdefault(pair, set()).add(shop_key(shop))
+        found += [{**item, "model": model, "slug": slugs[item["shop"]]}
+                  for item in talk.candidates(text, shops)]
+    return {"answers": answers, "praise": {k: sorted(v) for k, v in sorted(praise.items())},
+            "sentences": talk.choose(found)}
 
 
 def collect(client, mode, leaf=None, log=print):

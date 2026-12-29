@@ -1,387 +1,411 @@
 import {
-  RANGES, addDays, askText, calendar, isoDay, josa, pickNear, readState, searchPlaces, staleDays, won, yearlyText,
+  addDays, askText, calendar, grown, isoDay, makeCutter, nextVisit, pickNear, plainText, readBook, readPrice,
+  searchPlaces, staleDays, won, yearlyText,
 } from "./lib.js";
+import { Stage } from "./stage.js";
+import rules from "./words.js";
 
 const $ = (id) => document.getElementById(id);
-const { root, home, sample } = document.body.dataset;
-const atHome = home === "1";
-const FIRST = 8;
+const ROOT = new URL(document.body.dataset.root, location.href);
+const HOME = location.pathname === ROOT.pathname;
+const BOOK = "haircut-price:book";
+const FIRST = 5; // 처음에 펼치는 업소 수
 const FEW = 3; // 예산 안 업소가 이보다 적으면 가까운 동네를 함께 보여 준다.
-const SAVED = "haircut-price:saved";
+const SLOW = 3000, GIVE_UP = 20000;
+const places = JSON.parse($("index").textContent);
+const { pieces } = makeCutter(rules);
 
-const state = readState(location.search);
-let expanded = false;
-let picked = null;
-let nearOrder = null;
-let calledOrder = null;
+// 이 기기에 적어 둔 것 --------------------------------------------------
 
-function writeUrl() {
-  const params = new URLSearchParams({ menu: state.kind, budget: state.budget });
-  if (atHome) params.set("r", $("region").value);
-  history.replaceState(null, "", `?${params}`);
+let canSave = true;
+let book = readBook(null);
+try { book = readBook(localStorage.getItem(BOOK)); } catch { canSave = false; }
+
+function saveBook(change) {
+  Object.assign(book, change);
+  try { localStorage.setItem(BOOK, JSON.stringify(book)); } catch { canSave = false; }
+  drawBook();
+  return canSave;
 }
 
-function drawDots(id, prices) {
-  const { min, max } = RANGES[state.kind];
-  const stacks = new Map();
-  for (const price of prices) {
-    const at = Math.min(max, Math.max(min, price));
-    stacks.set(at, (stacks.get(at) ?? 0) + 1);
+const sameShop = (a, b) => a.name === b.name && a.where === b.where;
+
+function noteShop(shop, price) {
+  const old = book.shops.find((s) => sameShop(s, shop));
+  const entry = { name: shop.name, where: shop.where, day: isoDay(new Date()), price: price ?? old?.price ?? 0 };
+  return saveBook({ shops: [entry, ...book.shops.filter((s) => !sameShop(s, shop))].slice(0, 30) });
+}
+
+const shortDay = (date) => `${date.getMonth() + 1}월\u00a0${date.getDate()}일`;
+const paragraph = (text, className = "") => Object.assign(document.createElement("p"), { textContent: text, className });
+
+// 다시 왔을 때 맨 위에 보이는 것
+function drawReturn(week) {
+  const box = $("return"), lines = [], today = new Date();
+  const hair = book.cut && grown(book.cut, today);
+  if (hair) {
+    const next = nextVisit(book.cut, book.weeks);
+    const away = Math.ceil((next - today) / 86400000);
+    lines.push(paragraph(`자른 지 ${hair.days}일, 약 ${hair.cm}cm 자랐습니다.`, "grown"));
+    lines.push(paragraph(`한 달 1cm로 어림했습니다. 다음 예약일은 ${shortDay(next)}${away < 0 ? "이었습니다" : "입니다"}.`));
   }
-  const size = Math.min(9, 72 / Math.max(1, ...stacks.values()));
-  const dots = [];
-  for (const [price, count] of stacks) {
-    for (let i = 0; i < count; i++) {
-      const dot = document.createElement("i");
-      dot.style.setProperty("--x", (price - min) / (max - min));
-      dot.style.setProperty("--y", `${i * size}px`);
-      dot.style.setProperty("--s", `${size - 1}px`);
-      dot.classList.toggle("in", price <= state.budget);
-      dots.push(dot);
-    }
+  if (book.shops.length) {
+    const heard = book.shops.slice(0, 2).map((s) => `${s.name} ${s.price ? won(s.price) : "답 기다리는 중"}`).join(", ");
+    const link = Object.assign(document.createElement("a"), { href: "#book", textContent: `물어본 가게 ${book.shops.length}곳` });
+    const line = paragraph("");
+    line.append(link, ` ${heard}`);
+    lines.push(line);
   }
-  $(id).style.height = dots.length ? `${Math.max(...stacks.values()) * size + 6}px` : "0";
-  $(id).replaceChildren(...dots);
+  if (week) lines.push(paragraph(`새로 잰 주(${shortDay(new Date(`${week}T00:00`))})의 문장으로 바뀌었습니다.`));
+  box.hidden = !lines.length;
+  box.replaceChildren(...lines);
+  box.style.setProperty("--grown", hair ? `${Math.min(3, Math.max(0.15, hair.cm))}cm` : "0cm");
 }
 
-function median(sorted) {
-  const half = sorted.length >> 1;
-  return sorted.length % 2 ? sorted[half] : (sorted[half - 1] + sorted[half]) / 2;
+function drawBook() {
+  $("asked").hidden = !book.shops.length;
+  $("asked-list").replaceChildren(...book.shops.map((shop) => {
+    const row = document.createElement("li"), label = document.createElement("label"), input = document.createElement("input");
+    label.append(`${shop.name} `, Object.assign(document.createElement("small"), { textContent: shop.where }));
+    Object.assign(input, { type: "text", inputMode: "numeric", value: shop.price ? shop.price.toLocaleString("ko-KR") : "", placeholder: "들은 값" });
+    input.id = `heard-${book.shops.indexOf(shop)}`;
+    label.htmlFor = input.id;
+    input.addEventListener("change", () => noteShop(shop, readPrice(input.value)));
+    const drop = Object.assign(document.createElement("button"), { type: "button", textContent: "지우기" });
+    drop.setAttribute("aria-label", `${shop.name} 지우기`);
+    drop.addEventListener("click", () => saveBook({ shops: book.shops.filter((s) => !sameShop(s, shop)) }));
+    const field = document.createElement("span");
+    field.append(input, " 원");
+    row.append(label, field, drop);
+    return row;
+  }));
 }
 
-const priceOf = (row, kind) => Number(row.getAttribute(`data-${kind}`));
-
-function fillStore(row, kind) {
-  row.querySelector(".menu-name").textContent = row.getAttribute(`data-${kind}-name`);
-  row.querySelector(".price strong").textContent = won(priceOf(row, kind));
+async function copy(text, say) {
+  try {
+    await navigator.clipboard.writeText(text);
+    say("문구를 복사했습니다. 가게 채팅이나 문자에 붙여 넣으세요.");
+    return true;
+  } catch {
+    say(`복사하지 못했습니다. 이 문구를 직접 보내세요: ${text}`);
+    return false;
+  }
 }
+
+// 말 자르기 -------------------------------------------------------------
+
+let stage = null, current = null;
+
+const scenes = () => [...$("result").querySelectorAll(".scene")];
+const say = (text) => { $("said").textContent = text; };
+
+function openScene(index, { demo = false } = {}) {
+  stage?.close();
+  stage = null;
+  const all = scenes(), scene = all[index];
+  $("tray").hidden = !scene;
+  if (!scene) { showNext(-1); return; }
+  all.forEach((s, i) => { s.hidden = i !== index; });
+  scene.classList.remove("trimmed");
+  scene.querySelectorAll(".w").forEach((w) => { w.classList.remove("gone"); w.disabled = false; });
+  const shop = JSON.parse(scene.dataset.shop);
+  current = { index, shop, value: Boolean(scene.querySelector('.w[data-kind="value"]')),
+    money: Boolean(scene.querySelector(".won")) };
+  $("before").hidden = false;
+  $("after").hidden = true;
+  $("map").href = `https://map.naver.com/p/search/${encodeURIComponent(`${shop.where} ${shop.name}`)}`;
+  say("");
+  const count = scene.querySelectorAll(".w").length;
+  $("left").textContent = `자를 말 ${count}개. 문지르거나 눌러서 자르세요.`;
+  stage = new Stage(scene, { onCut: (word, left) => { if (left) $("left").textContent = `“${word}” 잘랐습니다. ${left}개 남았습니다.`; }, onDone: showLeft });
+  showNext(index);
+  if (demo) {
+    const mine = stage;
+    setTimeout(() => { if (mine === stage && !document.hidden) { mine.demo(); saveBook({ seen: true }); } }, 900);
+  }
+}
+
+function showLeft(focus) {
+  const { shop } = current, known = book.shops.find((s) => sameShop(s, shop));
+  $("before").hidden = true;
+  $("after").hidden = false;
+  $("heard").value = known?.price ? known.price.toLocaleString("ko-KR") : "";
+  const quote = shop.quote;
+  $("hint").replaceChildren();
+  if (quote) {
+    const price = Object.assign(document.createElement("b"), { className: "won", textContent: `${won(quote.price)}${quote.from ? "부터" : ""}` });
+    $("hint").append(`${quote.model} 답에 ${quote.name} `, price, "이라고 적혀 있습니다. 확인 안 된 값입니다.");
+  } else if (current.money) {
+    $("hint").textContent = "집게로 집은 금액은 AI 답에 적힌 것이고 확인 안 된 값입니다. 지금 커트 값을 물어보세요.";
+  } else {
+    $("hint").textContent = "남은 말에는 커트 값이 없습니다. 물어보고 들은 값을 적어 두세요.";
+  }
+  if (focus) $("copy").focus({ preventScroll: true });
+}
+
+const askNow = () => askText({ menu: current.shop.quote ? { ...current.shop.quote, quoted: current.shop.quote.model } : null, value: current.value && !current.money });
+
+function nextPlace() {
+  const at = places.findIndex((p) => p.slug === $("result").dataset.slug);
+  for (let i = 1; i < places.length; i++) {
+    const place = places[(at + i) % places.length];
+    if (place.has) return place;
+  }
+  return null;
+}
+
+function showNext(index) {
+  const more = index >= 0 && index + 1 < scenes().length, place = nextPlace();
+  $("next").hidden = !more && !place;
+  $("next").textContent = more ? "다음 문장" : `${place?.name} 문장`;
+  $("next").onclick = () => {
+    if (more) openScene(index + 1);
+    else changeRegion(place.slug);
+  };
+}
+
+// 예산 안의 곳 ------------------------------------------------------------
+
+let budget = 15000, expanded = false, picked = null;
+const priceOf = (row) => Number(row.dataset.cut);
 
 function showStores() {
-  const { kind, budget } = state;
-  const { label } = RANGES[kind];
   const rows = [...document.querySelectorAll("#stores .store")];
-  const priced = rows.filter((s) => priceOf(s, kind)).sort((a, b) => priceOf(a, kind) - priceOf(b, kind));
-  const prices = priced.map((s) => priceOf(s, kind));
-  const inside = priced.filter((s) => priceOf(s, kind) <= budget);
+  const inside = rows.filter((row) => priceOf(row) <= budget);
   const limit = expanded ? inside.length : FIRST;
-
   for (const row of rows) row.hidden = true;
-  for (const row of priced) { fillStore(row, kind); row.parentNode.append(row); }
   for (const row of inside.slice(0, limit)) row.hidden = false;
-
+  $("amount").textContent = won(budget);
   $("more").hidden = inside.length <= limit;
   $("more").textContent = `${inside.length - limit}곳 더 보기`;
-  const strong = document.createElement("strong");
-  strong.textContent = `${inside.length}곳`;
-  $("count").replaceChildren(`${label} ${won(budget)} 안으로 `, strong, inside.length ? ", 싼 순서입니다." : "");
-
-  const near = inside.length < FEW ? showNear() : 0;
-  if ($("near")) $("near").hidden = !near;
-  $("none").hidden = inside.length > 0;
-  const why = prices.length
-    ? `${won(budget)} 안에는 없습니다. 이 동네에서 ${josa(label, "이", "가")} 가장 싼 곳은 ${won(prices[0])}입니다.`
-    : `이 동네에는 ${label} 가격이 공개된 착한가격업소가 없습니다.`;
-  $("none").textContent = near ? `${why} 아래는 가까운 동네입니다.` : `${why} 예산이나 동네를 바꿔 보세요.`;
-  return { prices, inside: inside.length };
+  const nearRows = [...document.querySelectorAll("#near-stores .store")];
+  for (const row of nearRows) row.hidden = true;
+  const near = inside.length < FEW ? pickNear(nearRows.map((row, order) => ({ row, town: row.dataset.town, order, price: priceOf(row) })), budget) : [];
+  for (const { row } of near) row.hidden = false;
+  $("near").hidden = !near.length;
+  $("count").textContent = inside.length ? `${won(budget)} 안으로 ${inside.length}곳, 싼 순서입니다.`
+    : rows.length ? `${won(budget)} 안에는 없습니다. 이 동네에서 가장 싼 커트는 ${won(priceOf(rows[0]))}입니다.`
+      : "이 동네에는 커트 값이 공개된 착한가격업소가 없습니다.";
 }
 
-function showNear() {
-  const { kind, budget } = state;
-  const rows = [...document.querySelectorAll("#near-stores .store")];
-  nearOrder ??= new Map(rows.map((row, i) => [row, i]));
-  for (const row of rows) row.hidden = true;
-  const picked = pickNear(rows.map((row) => (
-    { row, town: row.dataset.town, order: nearOrder.get(row), price: priceOf(row, kind) })), budget);
-  for (const { row } of picked) { fillStore(row, kind); row.hidden = false; row.parentNode.append(row); }
-  return picked.length;
+function yearly() {
+  $("yearly").textContent = yearlyText(readPrice($("now").value), picked?.menu?.price, Number($("weeks").value) || 5);
 }
-
-function showCalled() {
-  const { kind, budget } = state;
-  const rows = [...document.querySelectorAll(".called")];
-  calledOrder ??= new Map(rows.map((row, i) => [row, i]));
-  const known = [];
-  for (const row of rows) {
-    const quoted = !priceOf(row, kind) && kind === "cut" && row.hasAttribute("data-quote");
-    const key = quoted ? "quote" : kind;
-    const price = priceOf(row, key);
-    const cell = row.querySelector(".price strong");
-    cell.className = price ? (quoted ? "quoted" : "") : "blank";
-    cell.innerHTML = '<span class="sr">가격 모름</span>';
-    if (price) cell.textContent = won(price);
-    row.querySelector(".menu-name").textContent = price ? row.getAttribute(`data-${key}-name`) : "";
-    const said = row.querySelector(".said");
-    if (said) said.hidden = kind !== "cut";
-    row.classList.toggle("over", price > budget);
-    known.push({ row, price });
-    if (quoted) known.at(-1).quoted = true;
-  }
-  // 예산 안의 가격이 적힌 곳, 예산을 넘는 곳, 가격을 모르는 곳 순서로 놓고 그 안에서는 많이 불린 순서다.
-  const group = (k) => (k.price ? (k.price <= budget ? 0 : 1) : 2);
-  known.sort((a, b) => group(a) - group(b) || calledOrder.get(a.row) - calledOrder.get(b.row));
-  for (const { row } of known) row.parentNode.append(row);
-  document.querySelectorAll(".ai .lead").forEach((lead) => {
-    lead.hidden = (lead.dataset.for === "cut") !== (kind === "cut");
-  });
-  return { quotes: known.filter((k) => k.quoted).map((k) => k.price), total: rows.length };
-}
-
-function show() {
-  const { label } = RANGES[state.kind];
-  $("amount").textContent = won(state.budget);
-  const { prices, inside } = showStores();
-  const { quotes, total } = showCalled();
-  document.querySelectorAll(".menus li").forEach((li) => {
-    li.classList.toggle("on", li.dataset.kind === state.kind);
-  });
-  $("middle").textContent = [
-    prices.length && `${$("result").dataset.place} ${label} 공개 가격의 가운데 값은 ${won(median(prices))}입니다.`,
-    prices.length && "위의 점 하나가 공개 가격 한 곳입니다.",
-    quotes.length && "아래의 고리는 AI 답에 적힌 가격입니다.",
-    Math.max(0, ...prices, ...quotes) > RANGES[state.kind].max
-      && `${won(RANGES[state.kind].max)}을 넘는 값은 오른쪽 끝에 모았습니다.`,
-  ].filter(Boolean).join(" ");
-  drawDots("dots", prices);
-  drawDots("dots-ai", quotes);
-  const [open, ai] = document.querySelectorAll("#switch b");
-  open.textContent = `${inside}곳`;
-  ai.textContent = `${total}곳`;
-}
-
-function setView(view) {
-  document.body.dataset.view = view;
-  document.querySelectorAll("#switch button").forEach((b) => {
-    b.setAttribute("aria-pressed", String(b.dataset.view === view));
-  });
-}
-
-function setKind(kind) {
-  const range = RANGES[kind];
-  Object.assign($("budget"), { min: range.min, max: range.max, step: range.step });
-  $("budget").value = state.budget;
-  state.budget = Number($("budget").value);
-  $("kind").value = kind;
-}
-
-function checkWeek() {
-  const days = sample === "1" ? 0 : staleDays($("result").dataset.week, new Date());
-  $("stale").hidden = !days;
-  $("stale").textContent = days
-    ? `자료를 새로 받지 못하고 있습니다. AI가 부른 미용실은 ${days}일 전 자료입니다.` : "";
-}
-
-let asked = 0;
-async function changeRegion(slug) {
-  const query = new URLSearchParams({ menu: state.kind, budget: state.budget });
-  if (!atHome) {
-    location.href = `${root}${slug}/?${query}`;
-    return;
-  }
-  const turn = ++asked;
-  $("load-error").hidden = true;
-  $("result").setAttribute("aria-busy", "true");
-  try {
-    const response = await fetch(`${root}${slug}/`);
-    if (!response.ok) throw new Error(String(response.status));
-    const next = new DOMParser().parseFromString(await response.text(), "text/html");
-    if (turn !== asked) return;
-    $("result").replaceWith(document.adoptNode(next.getElementById("result")));
-    expanded = false;
-    picked = nearOrder = calledOrder = null;
-    $("picked").hidden = true;
-    writeUrl();
-    checkWeek();
-    show();
-  } catch {
-    if (turn !== asked) return;
-    $("result").removeAttribute("aria-busy");
-    $("region").value = $("result").dataset.slug;
-    $("load-error").hidden = false;
-    $("load-error").textContent = "동네 자료를 불러오지 못했습니다. 연결을 확인하고 다시 골라 주세요.";
-  }
-}
-
-// 고른 곳 -------------------------------------------------------------
-
-function updateYearly() {
-  const value = (id) => Number($(id).value);
-  $("yearly").textContent = yearlyText(value("now"), value("then"), value("weeks"));
-}
-
-const menuText = (m) => `${m.name} ${won(m.price)}${m.quoted ? ` (${m.quoted} 답, 확인 안 됨)` : ""}`;
 
 function pick(shop) {
   picked = shop;
-  const menu = shop.prices[state.kind];
   $("picked").hidden = false;
-  $("picked-name").textContent = shop.name;
-  $("picked-info").textContent = [
-    shop.where, menu ? menuText(menu) : `${RANGES[state.kind].label} 가격 모름`,
-  ].join(", ");
-  $("ask-text").textContent = askText(state.kind, menu);
-  $("then").value = menu ? menu.price : "";
-  $("next").value = isoDay(addDays(new Date(), Number($("weeks").value || 5) * 7));
-  $("said").textContent = "";
-  updateYearly();
+  $("picked-title").textContent = shop.name;
+  const { menu } = shop;
+  $("picked-info").textContent = `${shop.where}, ${menu ? `${menu.name} ${won(menu.price)}${menu.quoted ? ` (${menu.quoted} 답, 확인 안 됨)` : ""}` : "커트 값 모름"}`;
+  $("ask-text").textContent = askText({ menu });
+  $("now").closest(".fields").hidden = $("yearly").hidden = !menu;
+  $("picked-said").textContent = "";
+  yearly();
   $("picked").scrollIntoView({ block: "start" });
-  $("picked-title").tabIndex = -1;
   $("picked-title").focus({ preventScroll: true });
 }
 
-function say(text) { $("said").textContent = text; }
+// 동네 바꾸기 ------------------------------------------------------------
 
-async function copyAsk() {
+function notice(text, retry) {
+  $("notice").hidden = !text;
+  $("notice-text").textContent = text ?? "";
+  $("retry").onclick = retry ?? null;
+  $("retry").hidden = !retry;
+}
+
+class LoadError extends Error {}
+
+async function readPlace(slug, signal) {
+  const response = await fetch(new URL(`${slug}/`, ROOT), { signal });
+  if (response.status === 404) throw new LoadError("아직 없는 동네입니다. 다른 동네를 골라 주세요.");
+  if (!response.ok) throw new LoadError("서버가 자료를 내주지 못했습니다. 잠시 뒤에 다시 시도해 주세요.");
+  const page = new DOMParser().parseFromString(await response.text(), "text/html");
+  const result = page.getElementById("result");
+  if (!result) throw new LoadError("받은 자료가 비어 있습니다. 다시 시도해 주세요.");
+  return result;
+}
+
+let loading = null;
+async function changeRegion(slug, { push = true } = {}) {
+  loading?.abort();
+  const job = loading = new AbortController();
+  const again = () => changeRegion(slug, { push });
+  const name = places.find((p) => p.slug === slug)?.name ?? "고른 동네";
+  notice();
+  $("region").value = slug;
+  $("result").setAttribute("aria-busy", "true");
+  const slow = setTimeout(() => notice(`응답이 늦습니다. ${name} 자료를 아직 받는 중입니다.`, again), SLOW);
+  let late = false;
+  const giveUp = setTimeout(() => { late = true; job.abort(); }, GIVE_UP);
   try {
-    await navigator.clipboard.writeText($("ask-text").textContent);
-    say("문구를 복사했습니다.");
-  } catch {
-    getSelection().selectAllChildren($("ask-text"));
-    say("복사하지 못해 문구를 선택해 두었습니다. 직접 복사해 주세요.");
+    const result = await readPlace(slug, job.signal);
+    if (job !== loading) return;
+    notice();
+    $("result").replaceWith(document.adoptNode(result));
+    document.title = result.dataset.title;
+    if (push) history.pushState({ slug }, "", new URL(`${slug}/`, ROOT));
+    $("h-place").textContent = `${result.dataset.place} `;
+    saveBook({ region: slug });
+    start();
+    if (scrollY > 200) scrollTo({ top: 0 });
+  } catch (error) {
+    if (job !== loading) return;
+    $("result").removeAttribute("aria-busy");
+    $("region").value = $("result").dataset.slug;
+    notice(late ? `20초를 기다려도 ${name} 자료가 오지 않았습니다.`
+      : error instanceof LoadError ? error.message
+        : navigator.onLine ? `${name} 자료를 받다가 끊겼습니다.` : "인터넷 연결이 끊겨 있습니다. 연결한 뒤 다시 시도해 주세요.", again);
+  } finally {
+    clearTimeout(slow);
+    clearTimeout(giveUp);
   }
 }
 
-function downloadCalendar() {
-  const day = $("next").value;
-  if (!day) { say("날짜를 먼저 골라 주세요."); return; }
-  const text = calendar({
-    day, title: `${picked.name} ${RANGES[state.kind].label}`,
-    place: picked.address || picked.where, stamp: new Date(),
-  });
-  const url = URL.createObjectURL(new Blob([text], { type: "text/calendar" }));
-  const link = Object.assign(document.createElement("a"), { href: url, download: "next-haircut.ics" });
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-  say("캘린더 파일을 만들었습니다.");
+function start({ demo = false } = {}) {
+  expanded = false;
+  picked = null;
+  $("picked").hidden = true;
+  openScene(0, { demo });
+  $("budget").value = budget;
+  showStores();
+  const { week } = $("result").dataset;
+  const days = document.querySelector(".sample-banner") ? 0 : staleDays(week, new Date());
+  if (days) notice(`새 자료를 받지 못하고 있습니다. 지금 문장은 ${days}일 전에 잰 것입니다.`);
 }
-
-function readSaved() {
-  try {
-    const list = JSON.parse(localStorage.getItem(SAVED) ?? "[]");
-    return Array.isArray(list) ? list.filter((s) => s?.name && s.prices) : [];
-  } catch { return []; }
-}
-
-const sameShop = (a, b) => a.name === b.name && a.where === b.where && a.address === b.address;
-
-function writeSaved(list) {
-  try {
-    localStorage.setItem(SAVED, JSON.stringify(list));
-  } catch {
-    say("이 브라우저에서는 저장할 수 없습니다.");
-    return false;
-  }
-  drawSaved();
-  return true;
-}
-
-function button(text, label, onClick) {
-  const node = Object.assign(document.createElement("button"), { type: "button", textContent: text });
-  node.setAttribute("aria-label", label);
-  node.addEventListener("click", onClick);
-  return node;
-}
-
-function drawSaved() {
-  const list = readSaved();
-  $("saved").hidden = !list.length;
-  $("saved-list").replaceChildren(...list.map((shop) => {
-    const row = document.createElement("li");
-    const text = document.createElement("span");
-    const prices = Object.values(shop.prices).map(menuText).join(", ");
-    text.textContent = `${shop.name}, ${shop.where}. ${prices || "가격 모름"}`;
-    row.append(text,
-      button("열기", `${shop.name} 열기`, () => pick(shop)),
-      button("지우기", `${shop.name} 지우기`, () => writeSaved(readSaved().filter((s) => !sameShop(s, shop)))));
-    return row;
-  }));
-}
-
-// 동네 찾기 -----------------------------------------------------------
-
-const places = JSON.parse($("index").textContent);
 
 function drawFound() {
-  const query = $("find").value.trim();
-  const found = searchPlaces(query, places);
+  const query = $("find").value.trim(), found = searchPlaces(query, places);
   $("found").hidden = !found.length;
   $("found").replaceChildren(...found.map(({ slug, name, via }) => {
     const row = document.createElement("li");
-    const text = name.includes(via) ? name : `${name} (${via})`;
-    row.append(button(text, `${text} 보기`, () => choosePlace(slug)));
+    const button = Object.assign(document.createElement("button"), { type: "button", textContent: name.includes(via) ? name : `${name} (${via})` });
+    button.addEventListener("click", () => { openFind(false); changeRegion(slug); });
+    row.append(button);
     return row;
   }));
-  $("find-none").hidden = !query || found.length > 0;
-  $("find-none").textContent = `아직 요금표가 없는 동네입니다. 지금은 ${places.length}개 동네가 있습니다.`;
+  $("find-none").textContent = query && !found.length ? `“${query}”이라는 동네는 아직 없습니다. 지금은 ${places.length}개 동네가 있습니다.` : "";
 }
 
-function choosePlace(slug) {
-  $("find").value = "";
-  drawFound();
-  $("region").value = slug;
-  $("region").focus();
-  if (slug !== $("result").dataset.slug) changeRegion(slug);
+function openFind(open) {
+  $("find-box").hidden = !open;
+  $("find-open").setAttribute("aria-expanded", String(open));
+  if (open) $("find").focus(); else { $("find").value = ""; drawFound(); }
 }
 
-// 연결 ----------------------------------------------------------------
+// 붙여 넣은 답 -----------------------------------------------------------
 
-$("ask").addEventListener("submit", (event) => event.preventDefault());
+let pasteStage = null;
+const pasteSay = (text) => { $("paste-said").textContent = text; };
+
+function cutPaste() {
+  pasteStage?.close();
+  pasteStage = null;
+  const text = plainText($("paste").value);
+  $("paste-out").hidden = $("paste-all").hidden = $("paste-copy").hidden = true;
+  if (!text) { pasteSay("붙여 넣은 글이 없습니다. AI에게 받은 답을 먼저 넣어 주세요."); return; }
+  const parts = pieces(text), count = parts.filter((p) => p.kind).length, prices = parts.filter((p) => p.money);
+  const money = prices.length ? `금액은 ${prices.length}군데 있습니다.` : "금액은 하나도 없습니다.";
+  const scene = $("paste-out").querySelector(".scene");
+  scene.classList.remove("trimmed");
+  scene.querySelector("p").replaceChildren(...parts.flatMap((part, i) => {
+    if (part.kind) {
+      const word = Object.assign(document.createElement("button"), { type: "button", className: "w", textContent: part.text });
+      word.dataset.kind = part.kind;
+      return word;
+    }
+    if (part.money) return Object.assign(document.createElement("b"), { className: "won", textContent: part.text });
+    const stop = parts[i - 1]?.kind ? /^[.,!]+/.exec(part.text)?.[0] : "";
+    return stop ? [Object.assign(document.createElement("span"), { className: "stop", textContent: stop }), part.text.slice(stop.length)] : part.text;
+  }));
+  $("paste-out").hidden = false;
+  $("paste-copy").hidden = false;
+  $("paste-copy").onclick = () => copy(askText({ value: parts.some((p) => p.kind === "value") && !prices.length }), pasteSay);
+  if (!count) { pasteSay(`자를 말을 찾지 못했습니다. ${money}`); return; }
+  $("paste-all").hidden = false;
+  pasteSay(`자를 말 ${count}개를 찾았습니다. ${money}`);
+  pasteStage = new Stage(scene, {
+    onCut: (word, left) => { if (left) pasteSay(`${left}개 남았습니다. ${money}`); },
+    onDone: () => { $("paste-all").hidden = true; pasteSay(`${count}개를 잘랐습니다. ${money}`); },
+  });
+  $("paste-out").scrollIntoView({ block: "nearest" });
+}
+
+// 연결 -------------------------------------------------------------------
+
+$("region").addEventListener("change", (event) => changeRegion(event.target.value));
+$("find-open").addEventListener("click", () => openFind($("find-box").hidden));
 $("find").addEventListener("input", drawFound);
 $("find").addEventListener("keydown", (event) => {
+  if (event.key === "Escape") { openFind(false); $("find-open").focus(); }
   // 한글을 조합하는 중의 엔터는 글자를 확정하는 것이라 고르지 않는다.
   if (event.key !== "Enter" || event.isComposing) return;
   event.preventDefault();
   $("found").querySelector("button")?.click();
 });
-$("switch").addEventListener("click", (event) => {
-  const chosen = event.target.closest("button");
-  if (!chosen) return;
-  setView(chosen.dataset.view);
-  const boards = $("switch").parentNode;
-  if (boards.getBoundingClientRect().top < 0) boards.scrollIntoView();
-});
-$("region").addEventListener("change", (event) => changeRegion(event.target.value));
-$("kind").addEventListener("change", (event) => {
-  state.kind = event.target.value;
-  state.budget = RANGES[state.kind].start;
-  expanded = false;
-  setKind(state.kind);
-  writeUrl();
-  show();
-});
-$("budget").addEventListener("input", (event) => {
-  state.budget = Number(event.target.value);
-  expanded = false;
-  show();
-});
-$("budget").addEventListener("change", writeUrl);
 document.addEventListener("click", (event) => {
-  const chosen = event.target.closest(".pick");
-  if (chosen) pick(JSON.parse(chosen.dataset.shop));
-  if (event.target.id === "more") { expanded = true; show(); }
+  const { target } = event;
+  if (target.closest(".pick")) pick(JSON.parse(target.closest(".pick").dataset.shop));
+  if (target.id === "all") stage?.cutAll();
+  if (target.id === "copy") copy(askNow(), say).then(() => noteShop(current.shop));
+  if (target.id === "more") { expanded = true; showStores(); }
 });
-for (const id of ["now", "then", "weeks"]) $(id).addEventListener("input", updateYearly);
-$("weeks").addEventListener("input", () => {
-  const weeks = Number($("weeks").value);
-  if (weeks >= 1 && weeks <= 52) $("next").value = isoDay(addDays(new Date(), weeks * 7));
+document.addEventListener("input", (event) => {
+  if (event.target.id === "budget") { budget = Number(event.target.value); expanded = false; showStores(); }
 });
-$("copy").addEventListener("click", copyAsk);
-$("calendar").addEventListener("click", downloadCalendar);
-$("save").addEventListener("click", () => {
-  const list = readSaved().filter((s) => !sameShop(s, picked));
-  if (writeSaved([picked, ...list])) say("저장했습니다.");
+document.addEventListener("change", (event) => {
+  if (event.target.id !== "heard") return;
+  const price = readPrice(event.target.value);
+  if (!price) { say("값을 숫자로 적어 주세요. 예를 들면 18,000입니다."); return; }
+  event.target.value = price.toLocaleString("ko-KR");
+  say(noteShop(current.shop, price) ? `${won(price)}으로 적어 두었습니다. 다시 열면 맨 위에 보입니다.` : "이 브라우저에서는 저장할 수 없습니다.");
+});
+$("now").addEventListener("input", yearly);
+$("ask-copy").addEventListener("click", () => copy($("ask-text").textContent, (text) => { $("picked-said").textContent = text; }));
+$("keep").addEventListener("click", () => {
+  const price = picked.menu && !picked.menu.quoted ? picked.menu.price : undefined;
+  $("picked-said").textContent = noteShop(picked, price) ? "적어 두었습니다. 들은 값은 아래 “내 머리 적어 두기”에서 고칩니다." : "이 브라우저에서는 저장할 수 없습니다.";
+});
+$("paste-go").addEventListener("click", cutPaste);
+$("paste-all").addEventListener("click", () => pasteStage?.cutAll());
+
+const bookSay = (text) => { $("book-said").textContent = text; };
+const weeks = () => Math.min(52, Math.max(1, Math.round(Number($("weeks").value)) || 5));
+$("book-save").addEventListener("click", () => {
+  const cut = $("cut-day").value;
+  if (!cut || !grown(cut, new Date())) { bookSay("자른 날을 오늘이나 그 전으로 골라 주세요."); return; }
+  const saved = saveBook({ cut, weeks: weeks() });
+  drawReturn();
+  bookSay(saved ? `적어 두었습니다. 다음 예약일은 ${shortDay(nextVisit(cut, weeks()))}입니다.` : "이 브라우저에서는 저장할 수 없습니다.");
+});
+$("calendar").addEventListener("click", () => {
+  const day = $("cut-day").value ? nextVisit($("cut-day").value, weeks()) : addDays(new Date(), weeks() * 7);
+  const text = calendar({ day: isoDay(day), title: "머리 자르는 날", place: book.shops[0] ? `${book.shops[0].where} ${book.shops[0].name}` : "", stamp: new Date() });
+  const url = URL.createObjectURL(new Blob([text], { type: "text/calendar" }));
+  Object.assign(document.createElement("a"), { href: url, download: "next-haircut.ics" }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  bookSay(`${shortDay(day)} 예약일을 캘린더 파일로 만들었습니다.`);
+});
+addEventListener("popstate", () => {
+  const slug = location.pathname.slice(ROOT.pathname.length).split("/")[0] || first;
+  if (slug !== $("result").dataset.slug) changeRegion(slug, { push: false });
 });
 
-document.documentElement.classList.add("js");
-setView("open");
-setKind(state.kind);
-checkWeek();
-show();
-drawSaved();
-const known = [...$("region").options].some((o) => o.value === state.region);
-if (atHome && known && state.region !== $("result").dataset.slug) {
-  $("region").value = state.region;
-  changeRegion(state.region);
-} else {
-  // 뒤로 가기로 돌아오면 브라우저가 예전 선택을 되살리므로 화면의 동네에 맞춘다.
-  $("region").value = $("result").dataset.slug;
-}
+const first = $("result").dataset.slug;
+const shownWeek = $("result").dataset.week;
+const newWeek = book.week && shownWeek > book.week ? shownWeek : "";
+$("cut-day").max = isoDay(new Date());
+$("cut-day").value = book.cut || isoDay(new Date());
+$("weeks").value = book.weeks;
+$("region").value = first; // 뒤로 가기로 돌아오면 브라우저가 예전 선택을 되살린다.
+drawBook();
+drawReturn(newWeek);
+const known = (slug) => places.some((p) => p.slug === slug);
+const asked = new URLSearchParams(location.search).get("r");
+const wanted = HOME ? (known(asked) ? asked : known(book.region) ? book.region : "") : "";
+const newcomer = !book.seen;
+saveBook({ week: shownWeek || book.week });
+document.fonts.load('600 26px Hahmlet', "커트 값").catch(() => {}).then(() => document.fonts.ready).then(() => {
+  if (wanted && wanted !== first) { start(); changeRegion(wanted, { push: false }); } else start({ demo: newcomer });
+});
