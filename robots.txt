@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://aglemon702.github.io/haircut-price/sitemap.xml
