@@ -81,7 +81,7 @@ python3 -m haircut update            # 새 주가 끝났으면 받아서 만들�
 python3 -m haircut update --publish  # 시험까지 통과하면 gh-pages 에 올림
 ```
 
-올라가 있는 `week.json` 보다 새 주가 `completed` 일 때만 받습니다. 다른 주의 답이 섞였거나, 문장을 고른 동네가 60%보다 적거나, 시험이 하나라도 실패하면 올리지 않습니다. 강제 푸시는 하지 않습니다. 매주 돌리는 systemd 타이머 예시는 [docs/weekly.md](docs/weekly.md)에 있고, 예약 실행은 켜 두지 않았습니다. API 키는 GitHub에 두지 않습니다.
+올라가 있는 `week.json` 보다 새 주가 `completed` 일 때만 받습니다. 다른 주의 답이 섞였거나, 문장을 고른 동네가 60%보다 적거나, 시험이 하나라도 실패하면 올리지 않습니다. 강제 푸시는 하지 않습니다. 서버의 systemd 타이머가 하루에 두 번 새 주를 확인해 매주 갱신합니다. 설정은 [docs/weekly.md](docs/weekly.md)에 있습니다. API 키는 GitHub에 두지 않습니다.
 
 ## 시험
 
@@ -136,4 +136,4 @@ node --test tests/js/*.mjs
 
 ## AI 도구를 쓴 범위
 
-Claude Code(Claude Opus 5.6)를 기획 조사, 코드 작성, 화면 디자인, 문구 작성, 시험과 README 초안 작성에 사용했습니다. Codex를 공개 전 파일과 기록 검토, 배포 설정과 README 수정, 시험 실행, GitHub Pages 배포와 동작 확인에 사용했습니다. 웹앱 실행 중에는 AI를 호출하지 않습니다.
+Claude Code(Claude Opus 5.6)를 기획 조사와 기획안, 코드, 화면 디자인, 문구, 자를 말의 규칙과 표본 대조, 시험, README, 배포, 시연 영상 제작에 사용했습니다. Codex를 첫 공개판의 파일과 기록 검토, 배포 설정과 README 수정, 시험, 배포와 확인에 사용했습니다. 참가 여부와 기획 선택, 공개와 제출 결정은 사람이 했습니다. 웹앱 실행 중에는 AI를 호출하지 않고, 말을 자르는 일은 낱말 규칙으로 합니다.

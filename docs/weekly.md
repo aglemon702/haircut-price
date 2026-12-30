@@ -1,23 +1,23 @@
-# 매주 갱신 예약 (예시)
+# 매주 갱신
 
-켜 두지 않았습니다. 켤 때는 아래 두 파일을 `~/.config/systemd/user/` 에 두고 경로를 자기 것으로 바꿉니다.
+서버의 사용자 systemd 타이머로 켜 두었습니다. 한국 지수는 일요일 0시(한국 시간)에 새 주를 시작하고 끝나는 시각은 주마다 다를 수 있어, 하루에 두 번 새 주가 끝났는지 확인합니다. 새 주가 없으면 요청 한 번만 하고 끝내고, 있으면 받아서 만들고 시험한 뒤 `gh-pages` 에 올립니다.
 
-한국 지수는 일요일 0시(한국 시간)에 새 주를 시작합니다. 끝나는 시각은 주마다 다를 수 있어 하루에 두 번 확인하고, 새 주가 끝나지 않았으면 요청 한 번만 하고 끝냅니다.
+아래 두 파일을 `~/.config/systemd/user/` 에 둡니다.
 
 `haircut-price.service`
 
 ```ini
 [Unit]
 Description=커트 얼마예요? 새 측정 주 확인
-After=network-online.target
 
 [Service]
 Type=oneshot
-WorkingDirectory=%h/haircut-price
-# GENRANK_API_KEY=... 한 줄만 적고 chmod 600 으로 둔 파일. 저장소 밖에 둔다.
-EnvironmentFile=%h/.config/haircut-price/env
+WorkingDirectory=%h/.local/share/haircut-price
+# API 키 한 줄만 든 파일. 저장소 밖에 chmod 600 으로 둔다.
+LoadCredential=genrank:%h/.local/state/haircut-price/genrank.key
 Environment=SITE_URL=https://aglemon702.github.io/haircut-price
-ExecStart=%h/haircut-price/.venv/bin/python -m haircut update --publish
+ExecStart=/bin/sh -c 'GENRANK_API_KEY="$$(cat "$$CREDENTIALS_DIRECTORY/genrank")" exec .venv/bin/python -m haircut update --publish'
+TimeoutStartSec=30min
 ```
 
 `haircut-price.timer`
@@ -34,14 +34,15 @@ Persistent=true
 WantedBy=timers.target
 ```
 
-켜기 전에 손으로 한 번 돌려 봅니다.
-
 ```sh
-python -m haircut update
-systemctl --user enable --now haircut-price.timer
-journalctl --user -u haircut-price.service
+systemctl --user daemon-reload
+systemctl --user enable --now haircut-price.timer    # 켜기
+systemctl --user disable --now haircut-price.timer   # 끄기
+systemctl --user list-timers haircut-price.timer     # 다음 실행 시각
+journalctl --user -u haircut-price.service           # 기록
 ```
 
-- 작업 폴더는 `git push origin` 이 되는 복제본이어야 하고, `user.name` 과 `user.email` 을 정해 둡니다.
+- 작업 폴더는 `git push origin` 이 되는 복제본이어야 하고, `user.name` 과 `user.email` 을 정해 둡니다. 코드를 고쳐 `main` 에 올렸으면 이 복제본에서도 `git pull` 을 합니다.
 - 동네별 공유 그림을 그리려면 `.venv` 에 `requirements.txt` 를 설치합니다.
+- 로그인하지 않아도 돌게 하려면 `loginctl enable-linger` 를 한 번 해 둡니다.
 - 실패하면 올라가 있는 사이트는 그대로 두고, 까닭을 기록에 남깁니다. 보름 넘게 새 자료가 없으면 화면에도 며칠 전 자료인지 보입니다.
