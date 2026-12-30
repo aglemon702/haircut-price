@@ -43,6 +43,7 @@ journalctl --user -u haircut-price.service           # 기록
 ```
 
 - 작업 폴더는 `git push origin` 이 되는 복제본이어야 하고, `user.name` 과 `user.email` 을 정해 둡니다. 코드를 고쳐 `main` 에 올렸으면 이 복제본에서도 `git pull` 을 합니다.
+- 사이트가 1MB를 넘어 푸시가 HTTP 401로 끊길 수 있습니다. 복제본에 `git config http.postBuffer 104857600` 을 해 둡니다.
 - 동네별 공유 그림을 그리려면 `.venv` 에 `requirements.txt` 를 설치합니다.
 - 로그인하지 않아도 돌게 하려면 `loginctl enable-linger` 를 한 번 해 둡니다.
 - 실패하면 올라가 있는 사이트는 그대로 두고, 까닭을 기록에 남깁니다. 보름 넘게 새 자료가 없으면 화면에도 며칠 전 자료인지 보입니다.
